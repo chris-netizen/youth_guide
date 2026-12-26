@@ -1,18 +1,22 @@
 import 'dart:developer';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
-import 'package:youth_guide/service/api_service.dart';
+import 'package:youth_guide/model/devotional.dart';
+import 'package:youth_guide/screens/speech/speech.dart';
 import 'package:youth_guide/service/database/ad_helper.dart';
-import 'package:youth_guide/service/providers/theme_provider.dart';
-import 'package:youth_guide/utils.dart';
-import 'package:youth_guide/utils/app_colors.dart';
-import 'package:youth_guide/utils/app_theme/datepicker_theme.dart';
+import 'package:youth_guide/service/providers/devotional_provider.dart';
+import 'package:youth_guide/utils/app_theme/calendar_styles.dart';
+import 'package:youth_guide/utils/app_theme/design_tokens.dart';
+
 import 'devotional_page.dart';
 
+/// The app's home screen: today's devotional, then a calendar for any other day.
+///
+/// Rewritten from a screen that queried Firestore from inside `build()`. The
+/// fetch now lives in [DevotionalProvider] and happens once per year.
 class DevotionalCalendarPage extends StatefulWidget {
   const DevotionalCalendarPage({super.key});
 
@@ -25,238 +29,539 @@ class _DevotionalCalendarPageState extends State<DevotionalCalendarPage> {
   DateTime? _selectedDay = DateTime.now();
 
   BannerAd? _bannerAd;
-
-  List<Map<String, dynamic>>? devotional;
+  bool _adLoaded = false;
 
   @override
   void initState() {
     super.initState();
+    _loadAd();
+
+    // Deferred to after the first frame so the provider's notifyListeners does
+    // not fire during build. The previous screen also called its fetch from
+    // didChangeDependencies, which re-ran on every theme change.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<DevotionalProvider>().load();
+    });
+  }
+
+  void _loadAd() {
     _bannerAd = BannerAd(
       adUnitId: AdHelper.getAdUnitId,
       request: const AdRequest(),
       size: AdSize.banner,
       listener: BannerAdListener(
-        onAdLoaded: (ad) => log('Banner ad loaded: ${ad.adUnitId}'),
+        onAdLoaded: (_) {
+          if (mounted) setState(() => _adLoaded = true);
+        },
         onAdFailedToLoad: (ad, error) {
-          log('Banner ad failed to load: ${ad.adUnitId}, error: $error');
+          log('Banner ad failed to load: $error');
           ad.dispose();
+          if (mounted) setState(() => _bannerAd = null);
         },
       ),
     )..load();
-    _fetchDevotionalData();
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _fetchDevotionalData();
+  void dispose() {
+    // The previous version never disposed the banner, leaking a native ad view
+    // every time the screen was rebuilt.
+    _bannerAd?.dispose();
+    super.dispose();
   }
 
-  Future<void> _fetchDevotionalData() async {
-    try {
-      devotional = await FirestoreService().getCollection('devotional');
-      log('${devotional?[0]['date']}');
-    } catch (e) {
-      log('Error fetching data: $e');
-    }
+  void _openReader(DevotionalProvider provider, DateTime date) {
+    if (provider.entries.isEmpty) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DevotionalPage(
+          devotionals: provider.entries,
+          // A real lookup, not `dayOfYear - 1`. The old arithmetic assumed the
+          // list was complete and chronologically ordered, and silently opened
+          // the wrong day whenever it was not.
+          initialIndex: provider.nearestIndexFor(date),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
+    final provider = context.watch<DevotionalProvider>();
 
-    final currentYear = DateTime.now().year;
     return Scaffold(
-      // drawer: AppDrawer(),
       appBar: AppBar(
-        title: Text('Select a Date'),
-        flexibleSpace: Container(
-          decoration: BoxDecoration(
-            color:
-                themeProvider.isDarkMode
-                    ? AppColors.appBlackColor.withAlpha(200)
-                    : AppColors.appWhiteColor,
-          ),
-        ),
-      ),
-      body: Stack(
-        children: [
-          FutureBuilder<List<Map<String, dynamic>>>(
-            future: FirestoreService().getCollection('devotional'),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return Center(
-                  child: CircularProgressIndicator(
-                    color:
-                        themeProvider.isDarkMode
-                            ? AppColors.appGreyColor
-                            : AppColors.appBlackColor.withAlpha(200),
-                  ),
-                );
-              } else if (snapshot.hasError) {
-                return Center(child: Text('Error: ${snapshot.error}'));
-              } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                return const Center(child: Text('No devotionals available.'));
-              } else {
-                devotional = snapshot.data;
-                return Container(
-                  decoration: BoxDecoration(
-                    color:
-                        themeProvider.isDarkMode
-                            ? AppColors.appBlackColor
-                            : AppColors.appWhiteColor,
-                  ),
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    children: [
-                      TableCalendar(
-                        firstDay: DateTime(currentYear, 1, 1),
-                        lastDay: DateTime(currentYear, 12, 31),
-                        focusedDay: _focusedDay,
-
-                        calendarStyle:
-                            themeProvider.isDarkMode
-                                ? DatepickerTheme.calendarStyleDarkTheme
-                                : DatepickerTheme.calendarStyleLightTheme,
-                        headerStyle: HeaderStyle(
-                          titleTextStyle: GoogleFonts.lora(
-                            textStyle: TextStyle(
-                              color:
-                                  themeProvider.isDarkMode
-                                      ? AppColors.appGreyColor
-                                      : AppColors.appBlackColor.withAlpha(200),
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          formatButtonVisible: false,
-                          titleCentered: true,
-                          leftChevronIcon: Icon(
-                            Icons.chevron_left,
-                            color:
-                                themeProvider.isDarkMode
-                                    ? AppColors.appGreyColor
-                                    : AppColors.appBlackColor.withAlpha(200),
-                          ),
-                          rightChevronIcon: Icon(
-                            Icons.chevron_right,
-                            color:
-                                themeProvider.isDarkMode
-                                    ? AppColors.appGreyColor
-                                    : AppColors.appBlackColor.withAlpha(200),
-                          ),
-                        ),
-                        daysOfWeekStyle: DaysOfWeekStyle(
-                          weekdayStyle: TextStyle(
-                            color:
-                                themeProvider.isDarkMode
-                                    ? AppColors.appGoldColor
-                                    : AppColors.deepBlueColor,
-                          ),
-                          weekendStyle: TextStyle(
-                            color:
-                                themeProvider.isDarkMode
-                                    ? AppColors.appGreyColor
-                                    : AppColors.appDarkRedColor,
-                          ),
-                        ),
-                        selectedDayPredicate:
-                            (day) => isSameDay(_selectedDay, day),
-                        onDaySelected: (selectedDay, focusedDay) {
-                          setState(() {
-                            _selectedDay = selectedDay;
-                            _focusedDay = focusedDay;
-                          });
-
-                          final dayOfYear = getDayOfYear(
-                            _selectedDay ?? DateTime.now(),
-                          );
-                          final dayOfToday = getDayOfYear(DateTime.now());
-
-                          log('${devotional!.length}');
-                          log('$dayOfYear');
-
-                          if (devotional!.length < (dayOfYear)) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder:
-                                    (context) => DevotionalPage(
-                                      initialIndex: dayOfToday - 1,
-                                      dailyDevotionals: devotional!,
-                                    ),
-                              ),
-                            );
-                          } else {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder:
-                                    (context) => DevotionalPage(
-                                      initialIndex: dayOfYear - 1,
-                                      dailyDevotionals: devotional!,
-                                    ),
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      ElevatedButton(
-                        onPressed:
-                            _selectedDay == null
-                                ? null
-                                : () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) {
-                                        final dayOfYear = getDayOfYear(
-                                          _selectedDay ?? DateTime.now(),
-                                        );
-                                        return DevotionalPage(
-                                          initialIndex: dayOfYear - 1,
-                                          dailyDevotionals: devotional!,
-                                        );
-                                      },
-                                    ),
-                                  );
-                                },
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 12.0,
-                            horizontal: 24.0,
-                          ),
-                        ),
-                        child: Text(
-                          'View Devotional',
-                          style: GoogleFonts.roboto(
-                            textStyle: TextStyle(
-                              color:
-                                  themeProvider.isDarkMode
-                                      ? AppColors.appGreyColor
-                                      : Colors.white,
-                              fontSize: 16.0,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
+        title: const Text('Young Mind Reflection'),
+        actions: [
+          IconButton(
+            tooltip: 'Conference theme & foreword',
+            icon: const Icon(Icons.description_outlined),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AppForeward()),
+              );
             },
           ),
-          if (_bannerAd != null)
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: Container(
-                height: _bannerAd!.size.height.toDouble(),
+          _YearSwitcher(provider: provider),
+          const SizedBox(width: Spacing.xs),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(child: _body(provider)),
+          // The ad sits in the layout and reserves its own height. Previously
+          // it was an Align inside a Stack, so it covered the bottom of the
+          // calendar and the primary button.
+          if (_bannerAd != null && _adLoaded)
+            SafeArea(
+              top: false,
+              child: SizedBox(
                 width: _bannerAd!.size.width.toDouble(),
+                height: _bannerAd!.size.height.toDouble(),
                 child: AdWidget(ad: _bannerAd!),
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _body(DevotionalProvider provider) {
+    if (provider.isLoading && provider.entries.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (provider.hasFailed && provider.entries.isEmpty) {
+      return _ErrorState(onRetry: () => provider.refresh());
+    }
+
+    if (provider.entries.isEmpty) {
+      return _EmptyState(year: provider.selectedYear);
+    }
+
+    final today = provider.today;
+    final DateTime? effectiveSelectedDay;
+    if (_selectedDay != null && _selectedDay!.year == provider.selectedYear) {
+      effectiveSelectedDay = _selectedDay;
+    } else if (today != null && today.year == provider.selectedYear) {
+      effectiveSelectedDay = today.date;
+    } else if (provider.entries.isNotEmpty) {
+      effectiveSelectedDay = provider.entries.first.date;
+    } else {
+      effectiveSelectedDay = null;
+    }
+
+    final effectiveFocusedDay = _focusedDay.year == provider.selectedYear
+        ? _focusedDay
+        : (effectiveSelectedDay ?? DateTime(provider.selectedYear, 1, 1));
+
+    final selected =
+        effectiveSelectedDay == null ? null : provider.forDate(effectiveSelectedDay);
+
+    return RefreshIndicator(
+      onRefresh: provider.refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(Spacing.md),
+        children: [
+          if (today != null && today.year == provider.selectedYear) ...[
+            _TodayCard(
+              devotional: today,
+              onTap: () => _openReader(provider, today.date),
+            ),
+            const SizedBox(height: Spacing.lg),
+          ],
+
+          _CalendarCard(
+            year: provider.selectedYear,
+            focusedDay: effectiveFocusedDay,
+            selectedDay: effectiveSelectedDay,
+            hasEntry: (day) => provider.forDate(day) != null,
+            onDaySelected: (selected, focused) {
+              setState(() {
+                _selectedDay = selected;
+                _focusedDay = focused;
+              });
+            },
+            onPageChanged: (focused) => _focusedDay = focused,
+          ),
+
+          const SizedBox(height: Spacing.md),
+
+          if (selected != null)
+            _SelectedDayCard(
+              devotional: selected,
+              onOpen: () => _openReader(provider, selected.date),
+            )
+          else if (effectiveSelectedDay != null)
+            _NoEntryNotice(date: effectiveSelectedDay),
+
+          const SizedBox(height: Spacing.xl),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- year switcher
+
+/// Switches between annual editions.
+class _YearSwitcher extends StatelessWidget {
+  const _YearSwitcher({required this.provider});
+
+  final DevotionalProvider provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final years = provider.availableYears;
+
+    return PopupMenuButton<int>(
+      tooltip: 'Choose year',
+      initialValue: provider.selectedYear,
+      // Discovering the full year list costs a query, so it is only made when
+      // the user actually opens the switcher.
+      onOpened: provider.loadAvailableYears,
+      onSelected: provider.selectYear,
+      itemBuilder: (_) => [
+        for (final year in years)
+          PopupMenuItem<int>(
+            value: year,
+            child: Row(
+              children: [
+                if (year == provider.selectedYear)
+                  Icon(Icons.check, size: 18, color: theme.colorScheme.primary)
+                else
+                  const SizedBox(width: 18),
+                const SizedBox(width: Spacing.xs),
+                Text('$year'),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Spacing.sm,
+          vertical: Spacing.xs,
+        ),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHigh,
+          borderRadius: const BorderRadius.all(Radii.pill),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Row(
+          children: [
+            Text(
+              '${provider.selectedYear}',
+              style: theme.textTheme.labelLarge,
+            ),
+            const SizedBox(width: Spacing.xxs),
+            Icon(
+              Icons.expand_more,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- cards
+
+/// The hero element: today's devotional, one tap away.
+///
+/// The old home screen opened on "Select a Date" with no content visible, so
+/// reading today's devotional — the thing nearly every visit is for — took a
+/// tap on the right calendar cell first.
+class _TodayCard extends StatelessWidget {
+  const _TodayCard({required this.devotional, required this.onTap});
+
+  final Devotional devotional;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Semantics(
+      button: true,
+      label: 'Read today’s devotional: ${devotional.topic}',
+      child: Material(
+        color: cs.primaryContainer,
+        borderRadius: Radii.cardShape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(Spacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.wb_sunny_outlined,
+                      size: 16,
+                      color: cs.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: Spacing.xxs + 2),
+                    Text(
+                      'TODAY',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(color: cs.onPrimaryContainer),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Spacing.sm),
+                Text(
+                  devotional.topic,
+                  style: theme.textTheme.headlineSmall
+                      ?.copyWith(color: cs.onPrimaryContainer),
+                ),
+                const SizedBox(height: Spacing.xs),
+                Text(
+                  devotional.mediumFormattedDate,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                  ),
+                ),
+                const SizedBox(height: Spacing.md),
+                Row(
+                  children: [
+                    Text(
+                      'Read now',
+                      style: theme.textTheme.labelLarge
+                          ?.copyWith(color: cs.onPrimaryContainer),
+                    ),
+                    const SizedBox(width: Spacing.xxs),
+                    Icon(
+                      Icons.arrow_forward,
+                      size: 18,
+                      color: cs.onPrimaryContainer,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CalendarCard extends StatelessWidget {
+  const _CalendarCard({
+    required this.year,
+    required this.focusedDay,
+    required this.selectedDay,
+    required this.hasEntry,
+    required this.onDaySelected,
+    required this.onPageChanged,
+  });
+
+  final int year;
+  final DateTime focusedDay;
+  final DateTime? selectedDay;
+  final bool Function(DateTime) hasEntry;
+  final void Function(DateTime, DateTime) onDaySelected;
+  final void Function(DateTime) onPageChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    // Keep the focused day inside the selected year, or table_calendar asserts.
+    final first = DateTime(year, 1, 1);
+    final last = DateTime(year, 12, 31);
+    final focused = focusedDay.isBefore(first)
+        ? first
+        : focusedDay.isAfter(last)
+            ? last
+            : focusedDay;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
+        child: TableCalendar<bool>(
+          firstDay: first,
+          lastDay: last,
+          focusedDay: focused,
+          availableGestures: AvailableGestures.horizontalSwipe,
+          startingDayOfWeek: StartingDayOfWeek.sunday,
+          calendarStyle: CalendarStyles.body(theme),
+          headerStyle: CalendarStyles.header(theme),
+          daysOfWeekStyle: CalendarStyles.daysOfWeek(theme),
+          // Marks the days that actually have a devotional.
+          eventLoader: (day) => hasEntry(day) ? const [true] : const [],
+          selectedDayPredicate: (day) => isSameDay(selectedDay, day),
+          onDaySelected: onDaySelected,
+          onPageChanged: onPageChanged,
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectedDayCard extends StatelessWidget {
+  const _SelectedDayCard({required this.devotional, required this.onOpen});
+
+  final Devotional devotional;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(Spacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              devotional.mediumFormattedDate.toUpperCase(),
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: Spacing.xs),
+            Text(devotional.topic, style: theme.textTheme.titleMedium),
+            if (devotional.scriptureRef.isNotEmpty) ...[
+              const SizedBox(height: Spacing.xxs),
+              Text(devotional.scriptureRef, style: theme.textTheme.bodySmall),
+            ],
+            const SizedBox(height: Spacing.md),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: onOpen,
+                child: const Text('View devotional'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- states
+
+class _NoEntryNotice extends StatelessWidget {
+  const _NoEntryNotice({required this.date});
+
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(Spacing.md),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: Radii.cardShape,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.event_busy_outlined,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: Spacing.sm),
+          Expanded(
+            child: Text(
+              'No devotional for this day yet.',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.year});
+
+  final int year;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(Spacing.xl),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.menu_book_outlined,
+              size: 48,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: Spacing.md),
+            Text('Nothing for $year yet', style: theme.textTheme.titleMedium),
+            const SizedBox(height: Spacing.xs),
+            Text(
+              'Devotionals for this year have not been published.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(Spacing.xl),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 48,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: Spacing.md),
+            Text(
+              'Could not load devotionals',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: Spacing.xs),
+            Text(
+              'Check your connection and try again.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: Spacing.lg),
+            OutlinedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
       ),
     );
   }

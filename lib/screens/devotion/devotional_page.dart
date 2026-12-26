@@ -1,287 +1,280 @@
-// ignore_for_file: use_build_context_synchronously
-
 import 'dart:convert';
-import 'dart:developer';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:youth_guide/screens/devotion/devotional_content.dart';
-import 'package:youth_guide/service/database/sqldb.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:youth_guide/model/devotional.dart';
 import 'package:youth_guide/model/journal.dart';
-import 'package:youth_guide/service/providers/font_provider.dart';
-import 'package:youth_guide/service/providers/theme_provider.dart';
+import 'package:youth_guide/screens/devotion/devotional_content.dart';
+import 'package:youth_guide/screens/journal/journal_screen.dart';
+import 'package:youth_guide/service/api_service.dart';
+import 'package:youth_guide/service/database/sqldb.dart';
+import 'package:youth_guide/service/providers/bible_provider.dart';
 import 'package:youth_guide/service/providers/tts_provider.dart';
 import 'package:youth_guide/utils.dart';
-import 'package:youth_guide/utils/app_colors.dart';
+import 'package:youth_guide/utils/app_theme/design_tokens.dart';
+import 'package:youth_guide/utils/functions.dart';
 
+/// The reader: one devotional per page, swipeable through the year.
 class DevotionalPage extends StatefulWidget {
-  final List<Map<String, dynamic>> dailyDevotionals;
-  final int initialIndex;
   const DevotionalPage({
     super.key,
+    required this.devotionals,
     required this.initialIndex,
-    required this.dailyDevotionals,
   });
+
+  final List<Devotional> devotionals;
+  final int initialIndex;
 
   @override
   State<DevotionalPage> createState() => _DevotionalPageState();
 }
 
 class _DevotionalPageState extends State<DevotionalPage> {
-  bool isFavorite = false;
-
-  String? formattedDate;
-
-  String? content;
-  String? reference;
-
-  late PageController _pageController;
+  late final PageController _pageController;
   late int _currentIndex;
 
-  final TextEditingController _journalController = TextEditingController();
   final DatabaseHelper _databaseHelper = DatabaseHelper();
-  final ScrollController _scrollController = ScrollController();
-  bool _isCollapsed = false;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _currentIndex = widget.initialIndex.clamp(0, widget.devotionals.length - 1);
     _pageController = PageController(initialPage: _currentIndex);
-
-    _scrollController.addListener(() {
-      if (_scrollController.offset > 40 && !_isCollapsed) {
-        setState(() {
-          _isCollapsed = true;
-        });
-      } else if (_scrollController.offset <= 40 && _isCollapsed) {
-        setState(() {
-          _isCollapsed = false;
-        });
-      }
-    });
   }
 
-  void _openJournalDialog() {
-    showDialog(
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Devotional get _current => widget.devotionals[_currentIndex];
+
+  // ---------------------------------------------------------------- actions
+
+  /// The text handed to the speech engine, in reading order.
+  List<String> _speechSegments(Devotional d) => [
+        d.longFormattedDate,
+        'Topic', d.topic,
+        'Today’s reading', d.scriptureRef,
+        if (d.memoryVerse != null) ...['Memory verse', d.memoryVerse!],
+        'Message', d.message,
+        if (d.wisdomShot != null) ...['Wisdom shot', d.wisdomShot!],
+        if (d.prayer != null) ...['Prayer', d.prayer!],
+      ];
+
+  void _toggleSpeech() {
+    final tts = context.read<TtsProvider>();
+    tts.setTexts(_speechSegments(_current));
+    togglePlayPause(tts);
+  }
+
+  void _share() {
+    final d = _current;
+    Share.share(
+      shareDevotion(
+        year: d.date.year,
+        date: d.longFormattedDate,
+        topic: d.topic,
+        text: d.scriptureRef,
+        memoryVerse: [d.memoryVerse, d.memoryVerseRef]
+            .whereType<String>()
+            .join(' — '),
+        message: d.message,
+        wisdomShot: d.wisdomShot ?? '',
+        prayer: d.prayer ?? '',
+      ),
+    );
+  }
+
+  /// Opens a reference from the bundled Bible in a sheet.
+  Future<void> _openPassage(String? reference) async {
+    final parsed = ScriptureReference.tryParse(reference);
+    if (parsed == null) return;
+
+    final version = context.read<LocalBibleProvider>().selectedVersion;
+    final verses = await BibleService().getPassage(
+      reference!,
+      version: version,
+    );
+    if (!mounted) return;
+
+    if (verses.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not find $reference in the Bible.')),
+      );
+      return;
+    }
+
+    final theme = Theme.of(context);
+
+    showModalBottomSheet<void>(
       context: context,
-      builder: (context) {
-        final themeProvider = Provider.of<ThemeProvider>(context);
-        final fontSize = Provider.of<FontSizeProvider>(context).fontSize;
-        return AlertDialog(
-          title: Text(
-            'Personal Reflection',
-            style: GoogleFonts.lora(
-              fontSize: fontSize + 2,
-              color:
-                  themeProvider.isDarkMode
-                      ? AppColors.appGoldColor
-                      : AppColors.appBlackColor.withAlpha(200),
-              fontWeight: FontWeight.bold,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        top: false,
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.55,
+          maxChildSize: 0.9,
+          builder: (_, controller) => ListView(
+            controller: controller,
+            padding: const EdgeInsets.fromLTRB(
+              Spacing.md,
+              0,
+              Spacing.md,
+              Spacing.xl,
             ),
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Topic: ${widget.dailyDevotionals[_currentIndex]['topic']}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color:
-                        themeProvider.isDarkMode
-                            ? AppColors.appGreyColor
-                            : AppColors.appBlackColor.withAlpha(200),
-                    fontSize: fontSize - 2,
-                  ),
-                ),
-                SizedBox(height: 16),
-                TextField(
-                  controller: _journalController,
-                  maxLines: 5,
-                  cursorColor:
-                      themeProvider.isDarkMode
-                          ? AppColors.appGoldColor
-                          : AppColors.appBlackColor.withAlpha(200),
-                  decoration: InputDecoration(
-                    hintText: 'Write your thoughts and reflections...',
-                    border: OutlineInputBorder(),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(
-                        color:
-                            themeProvider.isDarkMode
-                                ? AppColors.appGoldColor
-                                : AppColors.appBlackColor.withAlpha(200),
-                      ),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      parsed.toString(),
+                      style: theme.textTheme.titleMedium,
                     ),
-                    filled: true,
-                    fillColor:
-                        themeProvider.isDarkMode
-                            ? AppColors.appGreyColor.withAlpha(50)
-                            : AppColors.appWhiteColor,
+                  ),
+                  Text(
+                    version.toUpperCase(),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.secondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.md),
+              for (final v in verses)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Spacing.sm),
+                  child: RichText(
+                    text: TextSpan(
+                      style: theme.textTheme.bodyLarge,
+                      children: [
+                        // Verse numbers set small and raised, the way a printed
+                        // Bible does it, so they guide without interrupting.
+                        TextSpan(
+                          text: '${v['verse']}  ',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.secondary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        TextSpan(text: '${v['text']}'),
+                      ],
+                    ),
                   ),
                 ),
-              ],
-            ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openJournalDialog() async {
+    final controller = TextEditingController();
+    final d = _current;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+
+        return AlertDialog(
+          title: const Text('Personal reflection'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(d.topic, style: theme.textTheme.titleMedium),
+              const SizedBox(height: Spacing.md),
+              TextField(
+                controller: controller,
+                maxLines: 5,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'Write your thoughts and reflections…',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(
-                'Cancel',
-                style: TextStyle(
-                  color:
-                      themeProvider.isDarkMode
-                          ? AppColors.appGoldColor
-                          : AppColors.appBlackColor.withAlpha(200),
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton(
-              onPressed: () async {
-                if (_journalController.text.isNotEmpty) {
-                  // Create a sanitized copy of the devotional content
-                  final sanitizedDevotional = Map<String, dynamic>.from(
-                    widget.dailyDevotionals[_currentIndex],
-                  );
-
-                  // Convert Timestamp to ISO string if it exists
-                  if (sanitizedDevotional['date'] != null) {
-                    RegExp regExp = RegExp(
-                      r'seconds=(\d+),\s*nanoseconds=(\d+)',
-                    );
-                    Match? match = regExp.firstMatch(
-                      '${sanitizedDevotional['date']}',
-                    );
-
-                    if (match != null) {
-                      int seconds = int.parse(match.group(1)!);
-                      int nanoseconds = int.parse(match.group(2)!);
-
-                      int milliseconds =
-                          (seconds * 1000) + (nanoseconds ~/ 1000000);
-                      DateTime dateTime = DateTime.fromMillisecondsSinceEpoch(
-                        milliseconds,
-                      );
-                      sanitizedDevotional['date'] = dateTime.toIso8601String();
-                    }
-                  }
-
-                  final entry = JournalEntry(
-                    date: formattedDate ?? DateTime.now().toString(),
-                    devotionalTopic:
-                        widget.dailyDevotionals[_currentIndex]['topic'] ?? '',
-                    reflection: _journalController.text,
-                    devotionalContent: json.encode(
-                      widget.dailyDevotionals[_currentIndex],
-                    ),
-                  );
-
-                  await _databaseHelper.insertEntry(entry);
-                  _journalController.clear();
-                  if (!mounted) return;
-                  Navigator.pop(context);
-
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Reflection saved successfully!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                }
-              },
-              child: Text('Save'),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Save'),
             ),
           ],
         );
       },
     );
+
+    if (saved != true || controller.text.trim().isEmpty) return;
+
+    await _databaseHelper.insertEntry(
+      JournalEntry(
+        date: d.longFormattedDate,
+        devotionalTopic: d.topic,
+        // The devotional is now a real object, so serialising it is one call.
+        // The old code hand-patched a Firestore Timestamp out of a copied map
+        // with a regular expression before it could be encoded.
+        devotionalContent: json.encode(d.toJson()),
+        reflection: controller.text.trim(),
+      ),
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Reflection saved.')),
+    );
   }
 
-  List<String> get devotionText => [
-    formattedDate ?? "",
-    "Topic",
-    widget.dailyDevotionals[_currentIndex]['topic'] ?? '',
-    "Text",
-    widget.dailyDevotionals[_currentIndex]['text'] ?? '',
-    "Memory Verse",
-    widget.dailyDevotionals[_currentIndex]['memory verse'] ?? '',
-    "Message",
-    widget.dailyDevotionals[_currentIndex]['message'] ?? '',
-    "Wisdom Shot",
-    widget.dailyDevotionals[_currentIndex]['wisdom shot'] ?? '',
-    "Prayer",
-    widget.dailyDevotionals[_currentIndex]['prayer'] ?? '',
-  ];
+  // ---------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
-    RegExp regExp = RegExp(r'seconds=(\d+),\s*nanoseconds=(\d+)');
-    Match? match = regExp.firstMatch(
-      '${widget.dailyDevotionals[_currentIndex]['date']}',
-    );
-
-    if (match != null) {
-      int seconds = int.parse(match.group(1)!);
-      int nanoseconds = int.parse(match.group(2)!);
-
-      int milliseconds = (seconds * 1000) + (nanoseconds ~/ 1000000);
-      DateTime dateTime = DateTime.fromMillisecondsSinceEpoch(milliseconds);
-
-      String ordinalDay = getOrdinal(dateTime.day);
-      formattedDate =
-          '${DateFormat('EEEE').format(dateTime)}, $ordinalDay ${DateFormat('MMMM yyyy').format(dateTime)}';
-
-      log(formattedDate ?? '');
-    }
-
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final ttsProvider = Provider.of<TtsProvider>(context);
-    final fontSize = Provider.of<FontSizeProvider>(context).fontSize;
-
-    final fontSizeProvider = Provider.of<FontSizeProvider>(context);
+    final isSpeaking =
+        context.watch<TtsProvider>().state == TtsState.playing;
 
     return Scaffold(
       body: PageView.builder(
         controller: _pageController,
+        itemCount: widget.devotionals.length,
         onPageChanged: (index) {
-          setState(() {
-            _currentIndex = index;
-            ttsProvider.stop();
-          });
+          context.read<TtsProvider>().stop();
+          setState(() => _currentIndex = index);
         },
-        itemCount: widget.dailyDevotionals.length,
         itemBuilder: (context, index) {
-          final devotional = widget.dailyDevotionals[index];
-          final parsed = BibleVerseParser.parseVerse(
-            widget.dailyDevotionals[_currentIndex]['memory verse'],
-          );
+          // `index`, not `_currentIndex`. The old builder read the current page
+          // index here, so while a swipe was in flight the incoming page
+          // rendered the previous day's date and memory verse.
+          final devotional = widget.devotionals[index];
 
-          content = parsed['content'];
-          reference = parsed['reference'];
           return DevotionalContent(
-            scrollController: _scrollController,
-            themeProvider: themeProvider,
-            isCollapsed: _isCollapsed,
-            formattedDate: formattedDate,
-            ttsProvider: ttsProvider,
-            devotionText: devotionText,
-            fontSize: fontSize,
-            fontSizeProvider: fontSizeProvider,
-            content: content,
-            reference: reference,
-            dailyDevotional: devotional,
+            devotional: devotional,
+            isSpeaking: isSpeaking && index == _currentIndex,
+            onToggleSpeech: _toggleSpeech,
+            onShare: _share,
+            onOpenJournal: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const JournalListScreen()),
+            ),
+            onOpenScripture: () => _openPassage(devotional.scriptureRef),
+            onOpenMemoryVerse: () => _openPassage(devotional.memoryVerseRef),
+            dayPosition: index + 1,
+            dayTotal: widget.devotionals.length,
           );
         },
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: _openJournalDialog,
-        child: Icon(Icons.edit_note),
+        tooltip: 'Write a reflection',
+        child: const Icon(Icons.edit_note),
       ),
     );
   }

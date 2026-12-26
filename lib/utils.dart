@@ -20,6 +20,7 @@ String getOrdinal(int day) {
 }
 
 String shareDevotion({
+  required int year,
   required String date,
   required String topic,
   required String text,
@@ -28,9 +29,11 @@ String shareDevotion({
   required String wisdomShot,
   required String prayer,
 }) {
+  // The year was hardcoded to 2025, so every devotional shared from the 2026 or
+  // 2027 edition announced itself as the 2025 one.
   return '''
 *METHODIST CHURCH NIGERIA*
-*2025 YOUNG MIND REFLECTION*
+*$year YOUNG MIND REFLECTION*
 *$date*
 
 *TOPIC:* $topic
@@ -98,7 +101,41 @@ class BibleVerseParser {
   }
 }
 
+/// Bundled 2027 edition front-matter, used as the immediate default on first
+/// launch and before an edition's metadata is fetched from Supabase.
+class EditionDefaults {
+  EditionDefaults._();
+
+  static const int year = 2027;
+  static const String title = '2027 Young Mind Reflection';
+  static const String conferenceTheme =
+      'Your SEASON OF DIVINE VISITATION has come.';
+  static const String themeReference = 'John 5:8';
+  static const String watchword =
+      'Blessed be the Lord God of Israel, for He has visited us and accomplished redemption for His people';
+
+  static const String foreword = '''Dearly beloved in the Lord, count it all joy that we made it to this year amidst numerous challenges that bedeviled our world, especially our country Nigeria. The Theme of this past year “I will fight for you” was released to the Church as a revelation of what the year had in stock. If the Lord had not been on our side, we would have been consumed. Hell was let loosed as the posterity of ‘Ishmael’ employed so many ways to overrun the descendants of ‘Isaac’ but God was faithful to His promises. Praise the Lord! The several challenges of our nation in the last one year were such that only God can save His church and His people. We bless God for His mercies upon us all.
+
+The Directorate of Evangelism, the body that is constitutionally empowered to promote the spiritual development of the Church, is grateful to God for His enabling grace in coordinating and harmonizing divine resources to produce instructional materials for the edification of the body of Christ. The production of Publications like Discipleship Guide, Sunday Tonic, Young Mind Reflection, etcetera, is part of the strategies for accomplishing the core mandates of the Directorate. We bless God for the privilege to do this and we appreciate the leadership of the Church for counting us worthy to be vested with the responsibility.
+
+The Theme of Conference for Methodist Church Nigeria in 2027 is “Your SEASON OF DIVINE VISITATION has come” (John 5:8). The scriptures of the Old and New Testaments are replete with instances of God visiting His people. The experience of the man in John 5:1 - 16, which is the main text for this year’s Conference Theme, was awful and hopeless. Thirty-eight years at the same spot with no solution in sight! No wonder he said ‘I have no man…’. And truly he would have died in that precarious condition if the Lord had not visited.
+
+A divine visitation is a supernatural event where God, or His representative, directly intervenes in human affairs to bring about judgment, deliverance, or a significant shift in destiny. The purpose of divine visitation may be to terminate satanic manifestations or to fulfill an earlier word or promise of God (John 10:10).
+
+A classic example of Divine visitation in the Old Testament is in Genesis 18 where the Lord, accompanied by two angels, visited Abraham near the great trees of Mamre. God tangibly appeared, shared a meal, and miraculously reaffirmed the promise that Abraham and his elderly wife, Sarah, would have a son. It happened exactly as it was pronounced. When the Divine visits, and intervene in, the affairs of mortals, miracle and testimonies would definitely follow. Divine visitation shall be the experience of every Methodist faithful in 2027, in Jesus name. Amen.
+
+Beloved in Christ, I urge you to make time with God and obey Him totally as you participate actively in the systematic study of the Word of God, in the use of Adult Daily Reflections, Young Mind Reflections, Discipleship Guide and Sunday Tonic and other Church Publications. This will engender spiritual growth, and it would be a good way to appreciate the efforts of our contributors, editorial team, resource persons and the Directorate staff. Many of the studies and Reflections are tailored towards the central theme for the year.
+
+My sincere gratitude to His Eminence Dr. Oliver Ali Aba, JP, Prelate, Methodist Church Nigeria, for his fatherly support and encouragement in all matters relating to Evangelism, Soul winning and spiritual development which are the core mandates of the Church.''';
+
+  static const String forewordAuthor = '''Rt. Rev. Dr. Inyang Okon Effiong, JP
+Connexional Secretary for Evangelism & Discipleship
+Methodist Church Nigeria
+Wesley House
+21/22 Marina.
+Lagos''';
+}
+
 class TextToSpeech {
-  static const String textToSpeech =
-      """Dearly beloved in the Lord, count it all joy that we made it to this year amidst numerous environmental challenges of the end time. If the Lord had not been on our side, we would have been consumed. The several challenges of our nation in the last one year were such that only God can save His church and His people. We bless God for His mercies upon us all. \n\nThe Directorate of Evangelism is the body that is constitutionally empowered to promote the spiritual development of the Church. The production of Publications like Discipleship Guide, Sunday Tonic, Young Mind Reflection, etcetera, is part of the strategies for accomplishing the core mandates of the Directorate. I bless God that over the years, the Department have not failed in rolling out instructional materials for the edification of the body of Christ. \n\nThe best description of the world now is topsy-turvy and the Church is no better. It is almost that the devil is rejoicing that he has the world and the Church in his pocket but that is a lie from the pit of hell, because there would be order in the world again and the Church would rise again. \n\nThe theme of this year's Conference: "He will Rise Again" (John 11:23) speaks to the current situation of the Church and the society in many respects. Lazarus was sick and he eventually died. Although he was a friend to Jesus, he died all the same. It was a painful experience to all that are related to Lazarus by blood or by firendship. The circumstances of the death provoked emotions, so much so that Jesus wept (John 11:35). Figuratively, Jesus still cries for the situation of the world and the Church but all hope is not lost because 'he will rise again'. \n\nBeloved, the major connexional discussions of the Church will center on the theme in 2025. Let us prayerfully use all our publications that are developed alongside the theme, to the intent that we shall pray down the resurrection power of God to come on the Church, the world and individual circumstances of life. \n\nIn conclusion, I wish to use this avenue to express my gratitude to His Eminence Dr. Oliver Ali Aba, JP, Prelate, Methodist Church Nigeria, for his unquantifiable support and encouragement which has made the journey so far eventful. \n\nI sincerely appreciate our contributions, editorial team, resource persons and users of our publications for their supports and prayerful devotion to duty. I especially remark the contributions of the Directorate staff for their commitment and devotion to duty. May the Lord Almighty bountifully reward you all in Jesus name.""";
+  static const String textToSpeech = EditionDefaults.foreword;
 }

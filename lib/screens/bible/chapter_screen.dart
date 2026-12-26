@@ -1,11 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
 import 'package:youth_guide/screens/bible/verses_screen.dart';
 import 'package:youth_guide/service/database/bible_db.dart';
-import 'package:youth_guide/service/providers/font_provider.dart';
-import 'package:youth_guide/service/providers/theme_provider.dart';
-import 'package:youth_guide/utils/app_colors.dart';
+import 'package:youth_guide/utils/app_theme/design_tokens.dart';
 
 class ChapterScreen extends StatefulWidget {
   final String version;
@@ -19,11 +15,13 @@ class ChapterScreen extends StatefulWidget {
 
 class _ChapterScreenState extends State<ChapterScreen> {
   late final ScrollController _scrollController;
+  late final Future<List<int>> _chaptersFuture;
 
   @override
   void initState() {
     super.initState();
     _scrollController = ScrollController();
+    _chaptersFuture = _fetchChapters();
   }
 
   @override
@@ -32,7 +30,7 @@ class _ChapterScreenState extends State<ChapterScreen> {
     super.dispose();
   }
 
-  Future<List<int>> fetchChapters() async {
+  Future<List<int>> _fetchChapters() async {
     final db = await BibleDatabase.database;
     final results = await db.rawQuery(
       'SELECT DISTINCT chapter FROM verses WHERE version = ? AND book = ? ORDER BY chapter ASC',
@@ -43,59 +41,69 @@ class _ChapterScreenState extends State<ChapterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final fontSize = Provider.of<FontSizeProvider>(context).fontSize;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.book} - Chapters')),
+      appBar: AppBar(title: Text(widget.book)),
       body: FutureBuilder<List<int>>(
-        future: fetchChapters(),
+        future: _chaptersFuture,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
-            return Center(
-              child: CircularProgressIndicator(
-                color:
-                    themeProvider.isDarkMode
-                        ? AppColors.appGreyColor
-                        : AppColors.appBlackColor.withAlpha(200),
-              ),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           final chapters = snapshot.data!;
-          return Scrollbar(
-            thumbVisibility: true,
-            thickness: 6,
-            radius: const Radius.circular(8),
-            controller: _scrollController,
-            child: ListView.builder(
+          return SafeArea(
+            top: false,
+            child: Scrollbar(
+              thumbVisibility: true,
+              thickness: 6,
+              radius: const Radius.circular(8),
               controller: _scrollController,
-              itemCount: chapters.length,
-              itemBuilder:
-                  (_, index) => ListTile(
-                    title: Text(
-                      'Chapter ${chapters[index]}',
-                      style: GoogleFonts.lora(
-                        fontSize: fontSize,
-                        color:
-                            themeProvider.isDarkMode
-                                ? AppColors.appGreyColor
-                                : AppColors.appBlackColor.withAlpha(200),
+              child: GridView.builder(
+                controller: _scrollController,
+                padding: const EdgeInsets.all(Spacing.md),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 84,
+                  mainAxisSpacing: Spacing.sm,
+                  crossAxisSpacing: Spacing.sm,
+                  childAspectRatio: 1.25,
+                ),
+                itemCount: chapters.length,
+                itemBuilder: (_, index) {
+                  final chapter = chapters[index];
+                  return Material(
+                    color: cs.surfaceContainerHigh,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: const BorderRadius.all(Radii.small),
+                      side: BorderSide(color: cs.outlineVariant),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => VersesScreen(
+                              version: widget.version,
+                              book: widget.book,
+                              chapter: chapter,
+                              chapters: chapters,
+                            ),
+                          ),
+                        );
+                      },
+                      child: Center(
+                        child: Text(
+                          '$chapter',
+                          style: theme.textTheme.titleMedium,
+                        ),
                       ),
                     ),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder:
-                              (_) => VersesScreen(
-                                version: widget.version,
-                                book: widget.book,
-                                chapter: chapters[index],
-                              ),
-                        ),
-                      );
-                    },
-                  ),
+                  );
+                },
+              ),
             ),
           );
         },

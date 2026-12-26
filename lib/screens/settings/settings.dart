@@ -1,13 +1,14 @@
-// settings_page.dart
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:youth_guide/screens/speech/speech.dart';
 import 'package:youth_guide/service/database/versions.dart';
 import 'package:youth_guide/service/providers/bible_provider.dart';
 import 'package:youth_guide/service/providers/font_provider.dart';
 import 'package:youth_guide/service/providers/theme_provider.dart';
+import 'package:youth_guide/utils/app_theme/design_tokens.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -17,192 +18,366 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  Future<String> getAppVersion() async {
-    PackageInfo packageInfo = await PackageInfo.fromPlatform();
-    return packageInfo.version;
-  }
+  static const _devName = 'Deji Somoye';
+  static const _devWebsiteLabel = 'www.dejisomoye.me';
+  static const _devWebsiteUrl = 'https://www.dejisomoye.me';
+  static const _devEmail = 'adedejisomoye1@gmail.com';
 
-  String? version;
+  String? _version;
 
   @override
   void initState() {
-    getVersion();
     super.initState();
+    _loadVersion();
   }
 
-  void getVersion() async {
-    version = await getAppVersion();
+  Future<void> _loadVersion() async {
+    final packageInfo = await PackageInfo.fromPlatform();
+    if (!mounted) return;
+    setState(() => _version = packageInfo.version);
+  }
+
+  Future<void> _copyToClipboard(String value, String label) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$label copied to clipboard.')),
+    );
+  }
+
+  Future<void> _launchExternal(Uri uri, {required String fallbackCopy, required String label}) async {
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched) {
+        await _copyToClipboard(fallbackCopy, label);
+      }
+    } catch (_) {
+      await _copyToClipboard(fallbackCopy, label);
+    }
+  }
+
+  void _openDeveloperSheet() {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Spacing.lg,
+            0,
+            Spacing.lg,
+            Spacing.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('BUILT BY', style: theme.textTheme.titleSmall),
+              const SizedBox(height: Spacing.xxs),
+              Text(_devName, style: theme.textTheme.headlineSmall),
+              const SizedBox(height: Spacing.xxs),
+              Text(
+                'Need a mobile app or website? Get in touch.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: Spacing.md),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Icon(Icons.language_outlined, color: cs.primary),
+                      title: const Text('Website'),
+                      subtitle: const Text(_devWebsiteLabel),
+                      trailing: IconButton(
+                        tooltip: 'Copy website',
+                        icon: const Icon(Icons.copy_outlined, size: 18),
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          _copyToClipboard(_devWebsiteLabel, 'Website');
+                        },
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _launchExternal(
+                          Uri.parse(_devWebsiteUrl),
+                          fallbackCopy: _devWebsiteLabel,
+                          label: 'Website',
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: Icon(Icons.mail_outline, color: cs.primary),
+                      title: const Text('Email'),
+                      subtitle: const Text(_devEmail),
+                      trailing: IconButton(
+                        tooltip: 'Copy email',
+                        icon: const Icon(Icons.copy_outlined, size: 18),
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          _copyToClipboard(_devEmail, 'Email');
+                        },
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _launchExternal(
+                          Uri(
+                            scheme: 'mailto',
+                            path: _devEmail,
+                            queryParameters: const {
+                              'subject': 'Hello from Young Mind Reflection App',
+                            },
+                          ),
+                          fallbackCopy: _devEmail,
+                          label: 'Email',
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final currentTheme = themeProvider.themeMode;
-    final fontSize = Provider.of<FontSizeProvider>(context).fontSize;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final themeProvider = context.watch<ThemeProvider>();
+    final fontProvider = context.watch<FontSizeProvider>();
+    final bibleProvider = context.watch<LocalBibleProvider>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
+        padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
         children: [
-          const SizedBox(height: 20),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.0),
-            child: Text(
-              'Appearance',
-              style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold),
+            padding: const EdgeInsets.fromLTRB(
+              Spacing.md,
+              Spacing.sm,
+              Spacing.md,
+              Spacing.xs,
             ),
+            child: Text('APPEARANCE', style: theme.textTheme.titleSmall),
           ),
 
-          // Theme Mode
           ListTile(
-            leading: const Icon(Icons.brightness_6),
-            title: Text(
-              'Theme Mode',
-              style: GoogleFonts.merriweather(fontSize: fontSize),
-            ),
+            leading: const Icon(Icons.brightness_6_outlined),
+            title: const Text('Theme'),
             trailing: DropdownButton<ThemeMode>(
-              value: currentTheme,
-              onChanged: (mode) => themeProvider.setTheme(mode!),
-              items: [
-                DropdownMenuItem(
-                  value: ThemeMode.system,
-                  child: Text(
-                    'System',
-                    style: GoogleFonts.merriweather(fontSize: fontSize),
-                  ),
-                ),
-                DropdownMenuItem(
-                  value: ThemeMode.light,
-                  child: Text(
-                    'Light',
-                    style: GoogleFonts.merriweather(fontSize: fontSize),
-                  ),
-                ),
-                DropdownMenuItem(
-                  value: ThemeMode.dark,
-                  child: Text(
-                    'Dark',
-                    style: GoogleFonts.merriweather(fontSize: fontSize),
-                  ),
-                ),
+              value: themeProvider.themeMode,
+              underline: const SizedBox.shrink(),
+              onChanged: (mode) {
+                if (mode != null) themeProvider.setTheme(mode);
+              },
+              items: const [
+                DropdownMenuItem(value: ThemeMode.system, child: Text('System')),
+                DropdownMenuItem(value: ThemeMode.light, child: Text('Light')),
+                DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark')),
               ],
             ),
           ),
 
-          const Divider(),
-
-          // Placeholder for font size
-          Consumer<FontSizeProvider>(
-            builder: (context, fontSizeProvider, _) {
-              return Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.text_fields),
-                    title: Text(
-                      'Font Size',
-                      style: GoogleFonts.merriweather(fontSize: fontSize),
-                    ),
-                    subtitle: Slider(
-                      value: fontSizeProvider.fontSize,
-                      min: 12.0,
-                      max: 20.0,
-                      divisions: 4,
-                      label: fontSizeProvider.fontSize.toStringAsFixed(0),
-                      onChanged: (value) => fontSizeProvider.setFontSize(value),
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.refresh),
-                      tooltip: 'Reset Font Size',
-                      onPressed: () => fontSizeProvider.resetFontSize(),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-
-          Consumer<LocalBibleProvider>(
-            builder: (context, bibleVersionProvider, _) {
-              return ListTile(
-                leading: const Icon(Icons.book),
-                title: Text(
-                  'Bible Version',
-                  style: GoogleFonts.merriweather(fontSize: fontSize),
-                ),
-                trailing: DropdownButton<String>(
-                  value: bibleVersionProvider.selectedVersion,
-                  onChanged: (newVersion) {
-                    if (newVersion != null) {
-                      bibleVersionProvider.setVersion(newVersion);
-                    }
-                  },
-                  items:
-                      [
-                        AppVersions.kjv.name,
-                        AppVersions.niv.name,
-                        AppVersions.nkjv.name,
-                        AppVersions.nlt.name,
-                      ].map((version) {
-                        return DropdownMenuItem(
-                          value: version,
-                          child: Text(
-                            version,
-                            style: GoogleFonts.merriweather(fontSize: fontSize),
-                          ),
-                        );
-                      }).toList(),
-                ),
-              );
-            },
-          ),
-
-          // Placeholder for daily notifications
-          SwitchListTile(
-            secondary: const Icon(Icons.notifications_active),
-            title: Text(
-              'Daily Devotional Reminder',
-              style: GoogleFonts.merriweather(fontSize: fontSize),
+          ListTile(
+            leading: const Icon(Icons.text_fields),
+            title: const Text('Reading text size'),
+            subtitle: Slider(
+              value: fontProvider.fontSize,
+              min: 12.0,
+              max: 20.0,
+              divisions: 4,
+              label: '${fontProvider.fontSize.toStringAsFixed(0)} pt',
+              onChanged: fontProvider.setFontSize,
             ),
-            value: true,
-            onChanged: (value) {
-              // TODO: Implement notification toggle logic
-            },
+            trailing: IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Reset text size',
+              onPressed: fontProvider.resetFontSize,
+            ),
           ),
 
           const Divider(),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Spacing.md,
+              Spacing.xs,
+              Spacing.md,
+              Spacing.xs,
+            ),
+            child: Text('READING', style: theme.textTheme.titleSmall),
+          ),
 
           ListTile(
-            leading: const Icon(Icons.insert_drive_file),
-            title: Text(
-              'Directorate of Evangelism',
-              style: GoogleFonts.merriweather(fontSize: fontSize),
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('Bible version'),
+            trailing: DropdownButton<String>(
+              value: bibleProvider.selectedVersion,
+              underline: const SizedBox.shrink(),
+              onChanged: (newVersion) {
+                if (newVersion != null) bibleProvider.setVersion(newVersion);
+              },
+              items: [
+                AppVersions.kjv.name,
+                AppVersions.niv.name,
+                AppVersions.nkjv.name,
+                AppVersions.nlt.name,
+              ]
+                  .map(
+                    (version) => DropdownMenuItem(
+                      value: version,
+                      child: Text(version),
+                    ),
+                  )
+                  .toList(),
             ),
+          ),
+
+          const Divider(),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Spacing.md,
+              Spacing.xs,
+              Spacing.md,
+              Spacing.xs,
+            ),
+            child: Text('ABOUT', style: theme.textTheme.titleSmall),
+          ),
+
+          ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('Directorate of Evangelism'),
+            subtitle: const Text('Edition foreword'),
+            trailing: const Icon(Icons.chevron_right),
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const AppForeward()),
+                MaterialPageRoute(builder: (_) => const AppForeward()),
               );
             },
           ),
 
-          // About
           ListTile(
-            leading: const Icon(Icons.info),
-            title: Text(
-              'About',
-              style: GoogleFonts.merriweather(fontSize: fontSize),
-            ),
+            leading: const Icon(Icons.info_outline),
+            title: const Text('About Young Mind Reflection'),
+            subtitle: _version != null ? Text('Version $_version') : null,
             onTap: () {
-              showAboutDialog(
+              showDialog<void>(
                 context: context,
-                applicationName: 'Devotional App',
-                applicationVersion: version,
-                children: const [
-                  Text('Stay inspired with daily devotional content.'),
-                ],
+                builder: (dialogContext) => AlertDialog(
+                  title: Row(
+                    children: [
+                      ClipOval(
+                        child: Container(
+                          color: Colors.white,
+                          padding: const EdgeInsets.all(3),
+                          child: Image.asset(
+                            'assets/app_logo.png',
+                            width: 34,
+                            height: 34,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: Spacing.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Young Mind Reflection',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            if (_version != null)
+                              Text(
+                                'Version $_version',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Daily devotional guide by the Methodist Church Nigeria, '
+                        'Directorate of Evangelism and Discipleship.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: Spacing.md),
+                      Text(
+                        'Built by $_devName · $_devWebsiteLabel',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
               );
             },
           ),
+
+          const SizedBox(height: Spacing.xl),
+
+          // Quiet, understated developer colophon at the foot of Settings.
+          Center(
+            child: InkWell(
+              onTap: _openDeveloperSheet,
+              borderRadius: const BorderRadius.all(Radii.pill),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.md,
+                  vertical: Spacing.sm,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Crafted by ',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.78),
+                      ),
+                    ),
+                    Text(
+                      _devName,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: Spacing.xxs),
+                    Icon(
+                      Icons.arrow_outward,
+                      size: 13,
+                      color: cs.onSurfaceVariant.withValues(alpha: 0.78),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: Spacing.md),
         ],
       ),
     );

@@ -1,21 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
 import 'package:youth_guide/service/database/bible_db.dart';
-import 'package:youth_guide/service/providers/font_provider.dart';
-import 'package:youth_guide/service/providers/theme_provider.dart';
-import 'package:youth_guide/utils/app_colors.dart';
+import 'package:youth_guide/utils/app_theme/design_tokens.dart';
 
 class VersesScreen extends StatefulWidget {
   final String version;
   final String book;
   final int chapter;
+  final List<int>? chapters;
 
   const VersesScreen({
     super.key,
     required this.version,
     required this.book,
     required this.chapter,
+    this.chapters,
   });
 
   @override
@@ -23,23 +21,52 @@ class VersesScreen extends StatefulWidget {
 }
 
 class _VersesScreenState extends State<VersesScreen> {
-  late PageController _pageController;
+  PageController? _pageController;
+  List<int> _chapters = const [];
   late int _currentChapter;
+  final Map<int, Future<List<Map<String, dynamic>>>> _verseFutures = {};
 
   @override
   void initState() {
     super.initState();
     _currentChapter = widget.chapter;
-    _pageController = PageController(initialPage: _currentChapter);
+    if (widget.chapters != null && widget.chapters!.isNotEmpty) {
+      _initChapters(widget.chapters!);
+    } else {
+      _loadChapters();
+    }
+  }
+
+  void _initChapters(List<int> chapters) {
+    _chapters = chapters;
+    final idx = _chapters.indexOf(_currentChapter);
+    _pageController = PageController(initialPage: idx >= 0 ? idx : 0);
+  }
+
+  Future<void> _loadChapters() async {
+    final db = await BibleDatabase.database;
+    final results = await db.rawQuery(
+      'SELECT DISTINCT chapter FROM verses WHERE version = ? AND book = ? ORDER BY chapter ASC',
+      [widget.version, widget.book],
+    );
+    if (!mounted) return;
+    final list = results.map((e) => e['chapter'] as int).toList();
+    setState(() {
+      _initChapters(list.isNotEmpty ? list : [widget.chapter]);
+    });
   }
 
   @override
   void dispose() {
-    _pageController.dispose();
+    _pageController?.dispose();
     super.dispose();
   }
 
-  Future<List<Map<String, dynamic>>> fetchVerses(int chapter) async {
+  Future<List<Map<String, dynamic>>> _versesFor(int chapter) {
+    return _verseFutures.putIfAbsent(chapter, () => _fetchVerses(chapter));
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchVerses(int chapter) async {
     final db = await BibleDatabase.database;
     final verses = await db.query(
       'verses',
@@ -51,10 +78,9 @@ class _VersesScreenState extends State<VersesScreen> {
     final seen = <int>{};
     final uniqueVerses = <Map<String, dynamic>>[];
 
-    for (var verse in verses) {
+    for (final verse in verses) {
       final verseNumber = verse['verse'] as int;
-      if (!seen.contains(verseNumber)) {
-        seen.add(verseNumber);
+      if (seen.add(verseNumber)) {
         uniqueVerses.add(verse);
       }
     }
@@ -64,60 +90,78 @@ class _VersesScreenState extends State<VersesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeProvider = Provider.of<ThemeProvider>(context);
-    final fontSize = Provider.of<FontSizeProvider>(context).fontSize;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
     return Scaffold(
       appBar: AppBar(title: Text('${widget.book} $_currentChapter')),
-      body: PageView.builder(
-        controller: _pageController,
-        onPageChanged: (page) {
-          setState(() {
-            _currentChapter = page;
-          });
-        },
-        itemBuilder: (context, index) {
-          return FutureBuilder<List<Map<String, dynamic>>>(
-            future: fetchVerses(index),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) {
-                return Center(
-                  child: CircularProgressIndicator(
-                    color:
-                        themeProvider.isDarkMode
-                            ? AppColors.appGreyColor
-                            : AppColors.appBlackColor.withAlpha(200),
-                  ),
-                );
-              }
+      body: _pageController == null
+          ? const Center(child: CircularProgressIndicator())
+          : PageView.builder(
+              controller: _pageController,
+              itemCount: _chapters.length,
+              onPageChanged: (index) {
+                setState(() => _currentChapter = _chapters[index]);
+              },
+              itemBuilder: (context, index) {
+                final chapterNum = _chapters[index];
+                return FutureBuilder<List<Map<String, dynamic>>>(
+                  future: _versesFor(chapterNum),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
 
-              final verses = snapshot.data!;
-
-              return ListView.builder(
-                padding: const EdgeInsets.all(8),
-                itemCount: verses.length,
-                itemBuilder: (_, i) {
-                  return ListTile(
-                    title: Text(
-                      '${verses[i]['verse']}. ${verses[i]['text']}',
-                      style: GoogleFonts.lora(
-                        fontSize: fontSize,
-                        color:
-                            themeProvider.isDarkMode
-                                ? AppColors.appGreyColor
-                                : AppColors.appBlackColor.withAlpha(200),
-                        fontWeight: FontWeight.w500,
+                    final verses = snapshot.data!;
+                    return SafeArea(
+                      top: false,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(
+                          Spacing.md,
+                          Spacing.md,
+                          Spacing.md,
+                          Spacing.xxl,
+                        ),
+                        itemCount: verses.length,
+                        itemBuilder: (_, i) {
+                          final v = verses[i];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: Spacing.sm),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: Layout.readingMeasure,
+                                ),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  child: RichText(
+                                    textAlign: TextAlign.start,
+                                    text: TextSpan(
+                                      style: theme.textTheme.bodyLarge,
+                                      children: [
+                                        TextSpan(
+                                          text: '${v['verse']}  ',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: cs.secondary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        TextSpan(text: '${v['text']}'),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    ),
-                  );
-                },
-              );
-            },
-          );
-        },
-        // Optional: Set a reasonable limit (e.g., 150 chapters max).
-        itemCount: 150,
-      ),
+                    );
+                  },
+                );
+              },
+            ),
     );
   }
 }

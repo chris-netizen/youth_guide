@@ -1,350 +1,182 @@
-// ignore_for_file: use_build_context_synchronously
-
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:youth_guide/model/devotional.dart';
 import 'package:youth_guide/screens/devotion/devotional_section.dart';
-import 'package:youth_guide/screens/journal/journal_screen.dart';
-import 'package:youth_guide/service/api_service.dart';
-import 'package:youth_guide/service/providers/font_provider.dart';
-import 'package:youth_guide/service/providers/theme_provider.dart';
-import 'package:youth_guide/service/providers/tts_provider.dart';
-import 'package:youth_guide/utils.dart';
-import 'package:youth_guide/utils/app_colors.dart';
-import 'package:youth_guide/utils/functions.dart';
+import 'package:youth_guide/utils/app_theme/design_tokens.dart';
 
+/// One day's devotional, rendered.
+///
+/// Purely presentational: it receives a [Devotional] and callbacks, and holds no
+/// providers. The previous version took `ThemeProvider`, `TtsProvider`,
+/// `FontSizeProvider`, an `isCollapsed` flag and a shared `ScrollController` as
+/// constructor arguments, which is what made it impossible to style from the
+/// theme or to test in isolation.
 class DevotionalContent extends StatelessWidget {
   const DevotionalContent({
     super.key,
-    required ScrollController scrollController,
-    required this.dailyDevotional,
-    required this.themeProvider,
-    required bool isCollapsed,
-    required this.formattedDate,
-    required this.ttsProvider,
-    required this.devotionText,
-    required this.fontSize,
-    required this.fontSizeProvider,
-    required this.content,
-    required this.reference,
-  }) : _scrollController = scrollController,
-       _isCollapsed = isCollapsed;
+    required this.devotional,
+    required this.isSpeaking,
+    required this.onToggleSpeech,
+    required this.onShare,
+    required this.onOpenJournal,
+    required this.onOpenScripture,
+    required this.onOpenMemoryVerse,
+    this.dayPosition,
+    this.dayTotal,
+  });
 
-  final ScrollController _scrollController;
-  final Map<String, dynamic> dailyDevotional;
-  final ThemeProvider themeProvider;
-  final bool _isCollapsed;
-  final String? formattedDate;
-  final TtsProvider ttsProvider;
-  final List<String> devotionText;
-  final double fontSize;
-  final FontSizeProvider fontSizeProvider;
-  final String? content;
-  final String? reference;
+  final Devotional devotional;
+  final bool isSpeaking;
+  final VoidCallback onToggleSpeech;
+  final VoidCallback onShare;
+  final VoidCallback onOpenJournal;
+  final VoidCallback onOpenScripture;
+  final VoidCallback onOpenMemoryVerse;
+
+  /// Position within the year, for the "Day 12 of 365" line. Optional.
+  final int? dayPosition;
+  final int? dayTotal;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
     return CustomScrollView(
-      controller: _scrollController,
+      // Each page scrolls independently. Left to default, every page in the
+      // PageView would attach to the same PrimaryScrollController, and two
+      // pages are alive at once during a swipe. The old reader instead shared
+      // one explicit ScrollController across all pages, which has the same
+      // defect.
+      primary: false,
       slivers: [
         SliverAppBar(
-          expandedHeight: 200.0,
-          floating: false,
+          expandedHeight: 192,
           pinned: true,
-          backgroundColor:
-              themeProvider.isDarkMode
-                  ? AppColors.appBlackColor
-                  : AppColors.appWhiteColor,
-
+          // No manual scroll-offset tracking. The old screen listened to a
+          // ScrollController to decide whether the title was "collapsed", then
+          // picked icon colours from a four-branch ternary on that flag and the
+          // theme brightness. With the header and the bar sharing one colour
+          // role, the icons are simply onPrimaryContainer at every scroll
+          // position.
+          backgroundColor: cs.primaryContainer,
+          foregroundColor: cs.onPrimaryContainer,
+          surfaceTintColor: Colors.transparent,
+          iconTheme: IconThemeData(color: cs.onPrimaryContainer),
+          actionsIconTheme: IconThemeData(color: cs.onPrimaryContainer),
           flexibleSpace: FlexibleSpaceBar(
-            titlePadding: EdgeInsets.only(
-              left: _isCollapsed ? 50 : 72,
-              bottom: 16,
+            titlePadding: const EdgeInsetsDirectional.only(
+              start: 56,
+              end: Spacing.md,
+              bottom: Spacing.md,
             ),
+            expandedTitleScale: 1.25,
             title: Text(
-              'Daily Devotional',
-              style: GoogleFonts.lora(
-                textStyle: TextStyle(
-                  color:
-                      !themeProvider.isDarkMode && _isCollapsed
-                          ? AppColors.appBlackColor
-                          : !themeProvider.isDarkMode && !_isCollapsed
-                          ? AppColors.appWhiteColor
-                          : themeProvider.isDarkMode && !_isCollapsed
-                          ? AppColors.appBlackColor
-                          : AppColors.appWhiteColor,
-                ),
-              ),
+              devotional.mediumFormattedDate,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(color: cs.onPrimaryContainer),
             ),
-
             background: Container(
-              decoration: BoxDecoration(
-                color:
-                    themeProvider.isDarkMode
-                        ? AppColors.appGoldColor
-                        : AppColors.appGreyColor,
+              color: cs.primaryContainer,
+              padding: EdgeInsets.fromLTRB(
+                Spacing.md,
+                MediaQuery.paddingOf(context).top + kToolbarHeight + Spacing.xxs,
+                Spacing.md,
+                Spacing.xxl,
               ),
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
+              alignment: Alignment.topLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${devotional.date.year}',
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(color: cs.onPrimaryContainer),
+                  ),
+                  if (dayPosition != null && dayTotal != null) ...[
+                    const SizedBox(height: Spacing.xxs),
                     Text(
-                      formattedDate!
-                          .split(' ')
-                          .sublist(0, formattedDate!.split(' ').length - 1)
-                          .join(' '),
-                      style: TextStyle(
-                        color:
-                            themeProvider.isDarkMode
-                                ? AppColors.appBlackColor.withAlpha(150)
-                                : AppColors.appLighterGreyColor,
-                      ),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      formattedDate!.split(' ').last,
-                      style: TextStyle(
-                        color:
-                            themeProvider.isDarkMode
-                                ? AppColors.appBlackColor
-                                : AppColors.appWhiteColor,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
+                      'Day $dayPosition of $dayTotal',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onPrimaryContainer.withValues(alpha: 0.75),
                       ),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
-          ),
-          leading: IconButton(
-            icon:
-                !themeProvider.isDarkMode
-                    ? Icon(
-                      Icons.arrow_back,
-                      color:
-                          _isCollapsed
-                              ? AppColors.appBlackColor
-                              : AppColors.appWhiteColor,
-                    )
-                    : Icon(
-                      Icons.arrow_back,
-                      color:
-                          _isCollapsed
-                              ? AppColors.appWhiteColor
-                              : AppColors.appBlackColor,
-                    ),
-            onPressed: () {
-              Navigator.pop(context);
-            },
           ),
           actions: [
             IconButton(
-              visualDensity: VisualDensity.compact,
-              icon:
-                  !themeProvider.isDarkMode
-                      ? Icon(
-                        Icons.share,
-                        color:
-                            _isCollapsed
-                                ? AppColors.appBlackColor
-                                : AppColors.appWhiteColor,
-                      )
-                      : Icon(
-                        Icons.share,
-                        color:
-                            _isCollapsed
-                                ? AppColors.appWhiteColor
-                                : AppColors.appBlackColor,
-                      ),
-              onPressed: () {
-                Share.share(
-                  shareDevotion(
-                    date: formattedDate ?? "",
-                    topic: dailyDevotional['topic'],
-                    text: dailyDevotional['text'],
-                    memoryVerse: dailyDevotional['memory verse'],
-                    message: dailyDevotional['message'],
-                    wisdomShot: dailyDevotional['wisdom shot'],
-                    prayer: dailyDevotional['prayer'],
-                  ),
-                );
-              },
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              icon:
-                  !themeProvider.isDarkMode
-                      ? Icon(
-                        Icons.book,
-                        color:
-                            _isCollapsed
-                                ? AppColors.appBlackColor
-                                : AppColors.appWhiteColor,
-                      )
-                      : Icon(
-                        Icons.book,
-                        color:
-                            _isCollapsed
-                                ? AppColors.appWhiteColor
-                                : AppColors.appBlackColor,
-                      ),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => JournalListScreen()),
-                );
-              },
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              icon:
-                  !themeProvider.isDarkMode
-                      ? Icon(
-                        ttsProvider.state == TtsState.playing
-                            ? Icons.pause_circle_filled
-                            : Icons.play_circle_filled,
-                        color:
-                            _isCollapsed
-                                ? AppColors.appBlackColor
-                                : AppColors.appWhiteColor,
-                      )
-                      : Icon(
-                        ttsProvider.state == TtsState.playing
-                            ? Icons.pause_circle_filled
-                            : Icons.play_circle_filled,
-                        color:
-                            _isCollapsed
-                                ? AppColors.appWhiteColor
-                                : AppColors.appBlackColor,
-                      ),
-              onPressed: () {
-                ttsProvider.setTexts(devotionText);
-                togglePlayPause(ttsProvider);
-              },
-            ),
-            PopupMenuButton(
+              tooltip: isSpeaking ? 'Pause reading aloud' : 'Read aloud',
               icon: Icon(
-                Icons.more_vert,
-                color:
-                    !themeProvider.isDarkMode
-                        ? _isCollapsed
-                            ? AppColors.appBlackColor
-                            : AppColors.appWhiteColor
-                        : _isCollapsed
-                        ? AppColors.appWhiteColor
-                        : AppColors.appBlackColor,
+                isSpeaking
+                    ? Icons.pause_circle_filled
+                    : Icons.play_circle_fill_outlined,
               ),
-
-              itemBuilder:
-                  (context) => [
-                    PopupMenuItem(
-                      child: Text('Decrease font'),
-                      onTap: () {
-                        if (fontSize <= 12) return;
-                        fontSizeProvider.setFontSize(fontSize - 2);
-                      },
-                    ),
-                    PopupMenuItem(
-                      child: Text('Increase font'),
-                      onTap: () {
-                        if (fontSize >= 20) return;
-                        fontSizeProvider.setFontSize(fontSize + 2);
-                      },
-                    ),
-                  ],
+              onPressed: onToggleSpeech,
+            ),
+            IconButton(
+              tooltip: 'Share',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: onShare,
+            ),
+            IconButton(
+              tooltip: 'My reflections',
+              icon: const Icon(Icons.auto_stories_outlined),
+              onPressed: onOpenJournal,
             ),
           ],
         ),
-        SliverToBoxAdapter(
-          child: Container(
-            padding: EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DevotionalSection(
-                  title: 'TOPIC',
-                  content: dailyDevotional['topic'],
-                  fontSize: fontSize,
-                  isDarkMode: themeProvider.isDarkMode,
-                ),
-                DevotionalSection(
-                  title: 'TEXT',
-                  content: dailyDevotional['text'],
-                  fontSize: fontSize,
-                  onTap: () {
-                    // Open Bible reader with this reference
-                  },
-                  isDarkMode: themeProvider.isDarkMode,
-                ),
-                DevotionalSection(
-                  title: 'MEMORY VERSE',
-                  content: content ?? '',
-                  reference: reference ?? '',
-                  fontSize: fontSize,
-                  isDarkMode: themeProvider.isDarkMode,
-                  onTap: () async {
-                    if (reference != null && reference!.isNotEmpty) {
-                      final verseData = await BibleService()
-                          .getVerseFromReference(reference!);
 
-                      if (verseData.isNotEmpty) {
-                        final verse = verseData.first;
-                        showModalBottomSheet(
-                          context: context,
-                          backgroundColor:
-                              themeProvider.isDarkMode
-                                  ? AppColors.appGoldColor
-                                  : AppColors.appGreyColor,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(16),
-                            ),
-                          ),
-                          builder:
-                              (_) => Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: Text(
-                                  '${verse['book']} ${verse['chapter']}:${verse['verse']} - ${verse['text']}',
-                                  style: GoogleFonts.merriweatherSans(
-                                    fontSize: fontSize,
-                                    color:
-                                        themeProvider.isDarkMode
-                                            ? AppColors.appBlackColor.withAlpha(
-                                              200,
-                                            )
-                                            : AppColors.appBlackColor.withAlpha(
-                                              200,
-                                            ),
-                                  ),
-                                ),
-                              ),
-                        );
-                      }
-                    }
-                  },
+        SliverToBoxAdapter(
+          child: Center(
+            // Caps the line length on tablets and foldables. Prose set across a
+            // full 1000px width is materially harder to read.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: Layout.readingMeasure),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Spacing.md,
+                  Spacing.lg,
+                  Spacing.md,
+                  Spacing.xxl + Spacing.xl, // clears the FAB
                 ),
-                DevotionalSection(
-                  title: 'MESSAGE',
-                  content: dailyDevotional['message'] ?? '',
-                  fontSize: fontSize,
-                  isDarkMode: themeProvider.isDarkMode,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DevotionalSection(
+                      part: DevotionalPart.topic,
+                      content: devotional.topic,
+                    ),
+                    DevotionalSection(
+                      part: DevotionalPart.scripture,
+                      content: devotional.scriptureRef,
+                      onTap: onOpenScripture,
+                    ),
+                    DevotionalSection(
+                      part: DevotionalPart.memoryVerse,
+                      content: devotional.memoryVerse ?? '',
+                      reference: devotional.memoryVerseRef,
+                      onTap: onOpenMemoryVerse,
+                    ),
+                    DevotionalSection(
+                      part: DevotionalPart.message,
+                      content: devotional.message,
+                    ),
+                    DevotionalSection(
+                      part: DevotionalPart.wisdomShot,
+                      content: devotional.wisdomShot ?? '',
+                    ),
+                    DevotionalSection(
+                      part: DevotionalPart.prayer,
+                      content: devotional.prayer ?? '',
+                    ),
+                  ],
                 ),
-                DevotionalSection(
-                  title: 'WISDOM SHOT',
-                  content: dailyDevotional['wisdom shot'] ?? '',
-                  fontSize: fontSize,
-                  isQuote: true,
-                  isDarkMode: themeProvider.isDarkMode,
-                ),
-                DevotionalSection(
-                  title: 'PRAYER',
-                  content: dailyDevotional['prayer'] ?? '',
-                  fontSize: fontSize,
-                  isPrayer: true,
-                  isDarkMode: themeProvider.isDarkMode,
-                ),
-              ],
+              ),
             ),
           ),
         ),

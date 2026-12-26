@@ -1,0 +1,128 @@
+/* Mirrors lib/utils/app_theme/design_tokens.dart so the management app and the
+   reader app are visibly the same product. Contrast ratios in the comments were
+   measured against the surface the colour is actually used on. */
+
+:root {
+  /* brand */
+  --deep-blue: #2f366b;        /* 11.3:1 on paper */
+  --deep-blue-dim: #1c2147;
+  --deep-blue-tint: #e2e4f2;
+  --deep-blue-light: #b8bef0;  /* 10.3:1 on ink */
+
+  --gold: #86754e;
+  --gold-deep: #6e5f3e;        /* 6.3:1 on paper */
+  --gold-light: #d9c38a;       /* 10.7:1 on ink */
+  --gold-tint: #f5efe0;
+
+  /* surfaces */
+  --paper: #fdfbf7;
+  --paper-sunk: #f4f0e8;
+  --paper-raised: #ffffff;
+  --ink: #121319;              /* not pure black: keeps elevation readable */
+  --ink-raised: #1b1d25;
+  --ink-high: #252833;
+
+  /* text */
+  --on-surface: #1a1a1f;
+  --on-surface-muted: #5a5a63;
+  --on-ink: #e6e3dc;           /* 14.5:1, warm to avoid halation */
+  --on-ink-muted: #a9a69f;
+
+  /* status */
+  --danger: #8f2f2f;
+  --danger-tint: #fbeaea;
+  --success: #2f6b4a;
+  --success-tint: #e8f3ed;
+  --warning: #8a6410;
+  --warning-tint: #fdf3dd;
+
+  /* semantic, remapped under dark mode */
+  --surface: var(--paper);
+  --surface-sunk: var(--paper-sunk);
+  --surface-raised: var(--paper-raised);
+  --text: var(--on-surface);
+  --text-muted: var(--on-surface-muted);
+  --primary: var(--deep-blue);
+  --on-primary: #ffffff;
+  --primary-container: var(--deep-blue-tint);
+  --on-primary-container: var(--deep-blue-dim);
+  --secondary: var(--gold-deep);
+  --secondary-container: var(--gold-tint);
+  --border: #dcd7cc;
+  --border-strong: #bfb8a9;
+
+  /* spacing, radii, motion */
+  --space-xxs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-xxl: 48px;
+
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --motion-fast: 120ms;
+  --motion-normal: 240ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --reading-measure: 680px;
+  --tap-target: 44px;
+
+  --font-display: 'Lora', Georgia, 'Times New Roman', serif;
+  --font-body: 'Merriweather Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --shadow-sm: 0 1px 2px rgb(18 19 25 / 6%), 0 1px 3px rgb(18 19 25 / 4%);
+  --shadow-md: 0 2px 6px rgb(18 19 25 / 8%), 0 8px 24px rgb(18 19 25 / 6%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --surface: var(--ink);
+    --surface-sunk: #0d0e13;
+    --surface-raised: var(--ink-raised);
+    --text: var(--on-ink);
+    --text-muted: var(--on-ink-muted);
+    --primary: var(--deep-blue-light);
+    --on-primary: #111327;
+    --primary-container: #262c57;
+    --on-primary-container: var(--deep-blue-light);
+    --secondary: var(--gold-light);
+    --secondary-container: #332b18;
+    --border: #2e313c;
+    --border-strong: #454a59;
+    --danger: #f2a6a6;
+    --danger-tint: #3a1d1d;
+    --success: #9fd9bb;
+    --success-tint: #16301f;
+    --warning: #e8c475;
+    --warning-tint: #332813;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-md: 0 2px 8px rgb(0 0 0 / 45%), 0 12px 32px rgb(0 0 0 / 35%);
+  }
+}
+
+:root[data-theme='dark'] {
+  --surface: var(--ink);
+  --surface-sunk: #0d0e13;
+  --surface-raised: var(--ink-raised);
+  --text: var(--on-ink);
+  --text-muted: var(--on-ink-muted);
+  --primary: var(--deep-blue-light);
+  --on-primary: #111327;
+  --primary-container: #262c57;
+  --on-primary-container: var(--deep-blue-light);
+  --secondary: var(--gold-light);
+  --secondary-container: #332b18;
+  --border: #2e313c;
+  --border-strong: #454a59;
+  --danger: #f2a6a6;
+  --danger-tint: #3a1d1d;
+  --success: #9fd9bb;
+  --success-tint: #16301f;
+  --warning: #e8c475;
+  --warning-tint: #332813;
+}
