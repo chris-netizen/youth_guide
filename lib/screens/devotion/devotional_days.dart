@@ -7,7 +7,9 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:youth_guide/model/devotional.dart';
 import 'package:youth_guide/screens/speech/speech.dart';
 import 'package:youth_guide/service/database/ad_helper.dart';
+import 'package:youth_guide/service/notifications/reminder_service.dart';
 import 'package:youth_guide/service/providers/devotional_provider.dart';
+import 'package:youth_guide/service/providers/reminder_provider.dart';
 import 'package:youth_guide/utils/app_theme/calendar_styles.dart';
 import 'package:youth_guide/utils/app_theme/design_tokens.dart';
 
@@ -30,18 +32,77 @@ class _DevotionalCalendarPageState extends State<DevotionalCalendarPage> {
 
   BannerAd? _bannerAd;
   bool _adLoaded = false;
+  bool _promptChecked = false;
 
   @override
   void initState() {
     super.initState();
     _loadAd();
+    DevotionalReminderService.instance.pendingDatePayload
+        .addListener(_onNotificationPayload);
 
     // Deferred to after the first frame so the provider's notifyListeners does
-    // not fire during build. The previous screen also called its fetch from
-    // didChangeDependencies, which re-ran on every theme change.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<DevotionalProvider>().load();
+    // not fire during build.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final provider = context.read<DevotionalProvider>();
+      final reminders = context.read<ReminderProvider>();
+
+      await provider.load();
+      if (!mounted) return;
+
+      await reminders.syncNotifications(
+        devotionalForDate: provider.forDate,
+        requestPermissionIfFirstRun: true,
+      );
+      if (!mounted) return;
+
+      if (!_handlePendingNotification(provider)) {
+        await _maybeShowDailyPrompt(provider, reminders);
+      }
     });
+  }
+
+  void _onNotificationPayload() {
+    if (!mounted) return;
+    final provider = context.read<DevotionalProvider>();
+    _handlePendingNotification(provider);
+  }
+
+  bool _handlePendingNotification(DevotionalProvider provider) {
+    final payload = DevotionalReminderService.instance.pendingDatePayload.value;
+    if (payload == null || provider.entries.isEmpty) return false;
+
+    DevotionalReminderService.instance.clearPendingPayload();
+    final parsed = DateTime.tryParse(payload) ?? DateTime.now();
+    _openReader(provider, parsed);
+    return true;
+  }
+
+  Future<void> _maybeShowDailyPrompt(
+    DevotionalProvider provider,
+    ReminderProvider reminders,
+  ) async {
+    if (_promptChecked) return;
+    _promptChecked = true;
+
+    final today = provider.today;
+    final now = DateTime.now();
+    if (today == null || !reminders.shouldShowDailyPrompt(now)) return;
+
+    await reminders.markPromptShown(now);
+    if (!mounted) return;
+
+    final openNow = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _DailyStudyPromptSheet(devotional: today),
+    );
+
+    if (openNow == true && mounted) {
+      _openReader(provider, today.date);
+    }
   }
 
   void _loadAd() {
@@ -64,6 +125,8 @@ class _DevotionalCalendarPageState extends State<DevotionalCalendarPage> {
 
   @override
   void dispose() {
+    DevotionalReminderService.instance.pendingDatePayload
+        .removeListener(_onNotificationPayload);
     // The previous version never disposed the banner, leaking a native ad view
     // every time the screen was rebuilt.
     _bannerAd?.dispose();
@@ -161,6 +224,8 @@ class _DevotionalCalendarPageState extends State<DevotionalCalendarPage> {
     final selected =
         effectiveSelectedDay == null ? null : provider.forDate(effectiveSelectedDay);
 
+    final hasReadToday = context.watch<ReminderProvider>().hasReadToday;
+
     return RefreshIndicator(
       onRefresh: provider.refresh,
       child: ListView(
@@ -169,6 +234,7 @@ class _DevotionalCalendarPageState extends State<DevotionalCalendarPage> {
           if (today != null && today.year == provider.selectedYear) ...[
             _TodayCard(
               devotional: today,
+              hasReadToday: hasReadToday,
               onTap: () => _openReader(provider, today.date),
             ),
             const SizedBox(height: Spacing.lg),
@@ -279,9 +345,14 @@ class _YearSwitcher extends StatelessWidget {
 /// reading today's devotional — the thing nearly every visit is for — took a
 /// tap on the right calendar cell first.
 class _TodayCard extends StatelessWidget {
-  const _TodayCard({required this.devotional, required this.onTap});
+  const _TodayCard({
+    required this.devotional,
+    required this.hasReadToday,
+    required this.onTap,
+  });
 
   final Devotional devotional;
+  final bool hasReadToday;
   final VoidCallback onTap;
 
   @override
@@ -306,13 +377,15 @@ class _TodayCard extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      Icons.wb_sunny_outlined,
+                      hasReadToday
+                          ? Icons.check_circle_outline
+                          : Icons.wb_sunny_outlined,
                       size: 16,
                       color: cs.onPrimaryContainer,
                     ),
                     const SizedBox(width: Spacing.xxs + 2),
                     Text(
-                      'TODAY',
+                      hasReadToday ? 'TODAY · READ' : 'TODAY',
                       style: theme.textTheme.titleSmall
                           ?.copyWith(color: cs.onPrimaryContainer),
                     ),
@@ -559,6 +632,162 @@ class _ErrorState extends StatelessWidget {
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
               label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Calm, near-full-screen daily scripture prompt shown once a day when the
+/// user opens the app before reading today's devotional.
+class _DailyStudyPromptSheet extends StatelessWidget {
+  const _DailyStudyPromptSheet({required this.devotional});
+
+  final Devotional devotional;
+
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          Spacing.lg,
+          Spacing.xs,
+          Spacing.lg,
+          Spacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ClipOval(
+                  child: Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(3),
+                    child: Image.asset(
+                      'assets/app_logo.png',
+                      width: 36,
+                      height: 36,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Spacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$_greeting · Daily Scripture'.toUpperCase(),
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      Text(
+                        devotional.longFormattedDate,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Spacing.lg),
+            Text(
+              devotional.topic,
+              style: theme.textTheme.headlineMedium,
+            ),
+            if (devotional.scriptureRef.isNotEmpty) ...[
+              const SizedBox(height: Spacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.sm,
+                  vertical: Spacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHigh,
+                  borderRadius: const BorderRadius.all(Radii.small),
+                  border: Border.all(color: cs.outlineVariant),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.menu_book_outlined,
+                      size: 16,
+                      color: cs.secondary,
+                    ),
+                    const SizedBox(width: Spacing.xs),
+                    Text(
+                      devotional.scriptureRef,
+                      style: theme.textTheme.labelLarge,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (devotional.memoryVerse != null &&
+                devotional.memoryVerse!.isNotEmpty) ...[
+              const SizedBox(height: Spacing.lg),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(Spacing.md),
+                decoration: BoxDecoration(
+                  color: cs.secondaryContainer,
+                  borderRadius: Radii.cardShape,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '“${devotional.memoryVerse!}”',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: cs.onSecondaryContainer,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                    if (devotional.memoryVerseRef != null) ...[
+                      const SizedBox(height: Spacing.xs),
+                      Text(
+                        devotional.memoryVerseRef!,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: cs.onSecondaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: Spacing.xl),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.pop(context, true),
+                icon: const Icon(Icons.auto_stories_outlined),
+                label: const Text('Read Today’s Devotional'),
+              ),
+            ),
+            const SizedBox(height: Spacing.xs),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Remind me later'),
+              ),
             ),
           ],
         ),

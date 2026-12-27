@@ -1,7 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:youth_guide/model/devotional.dart';
 import 'package:youth_guide/service/api_service.dart';
+import 'package:youth_guide/service/notifications/reminder_service.dart';
 import 'package:youth_guide/service/providers/devotional_provider.dart';
 import 'package:youth_guide/service/repository/devotional_cache.dart';
 import 'package:youth_guide/service/repository/devotional_repository.dart';
@@ -404,6 +406,63 @@ void main() {
 
       expect(provider.selectedYear, 2027);
       expect(provider.entries, hasLength(3));
+    });
+  });
+
+  group('DevotionalReminderService.buildSchedule', () {
+    const morning = TimeOfDay(hour: 6, minute: 30);
+    const evening = TimeOfDay(hour: 20, minute: 30);
+
+    test('schedules at most twice per day (morning + night) when unread', () {
+      final jan1 = _entry(DateTime(2027, 1, 1), topic: 'New Beginnings');
+      final items = DevotionalReminderService.buildSchedule(
+        now: DateTime(2027, 1, 1, 5, 0),
+        morningTime: morning,
+        eveningTime: evening,
+        lastReadDateKey: null,
+        devotionalForDate: (d) =>
+            d.year == 2027 && d.month == 1 && d.day == 1 ? jan1 : null,
+        days: 1,
+      );
+
+      expect(items, hasLength(2));
+      expect(items[0].isEvening, isFalse);
+      expect(items[0].scheduledAt, DateTime(2027, 1, 1, 6, 30));
+      expect(items[0].title, contains('New Beginnings'));
+      expect(items[0].payload, 'devotional:2027-01-01');
+
+      expect(items[1].isEvening, isTrue);
+      expect(items[1].scheduledAt, DateTime(2027, 1, 1, 20, 30));
+    });
+
+    test('skips tonight follow-up once today is already read', () {
+      final items = DevotionalReminderService.buildSchedule(
+        now: DateTime(2027, 1, 1, 8, 0),
+        morningTime: morning,
+        eveningTime: evening,
+        lastReadDateKey: '2027-01-01',
+        devotionalForDate: (_) => null,
+        days: 2,
+      );
+
+      // Nothing left for Jan 1; Jan 2 still gets both morning & night.
+      expect(items.where((i) => i.payload == 'devotional:2027-01-01'), isEmpty);
+      expect(items.where((i) => i.payload == 'devotional:2027-01-02'), hasLength(2));
+    });
+
+    test('after morning passes unread, only tonight follow-up remains for today', () {
+      final items = DevotionalReminderService.buildSchedule(
+        now: DateTime(2027, 1, 1, 10, 0),
+        morningTime: morning,
+        eveningTime: evening,
+        lastReadDateKey: null,
+        devotionalForDate: (_) => null,
+        days: 1,
+      );
+
+      expect(items, hasLength(1));
+      expect(items.single.isEvening, isTrue);
+      expect(items.single.scheduledAt, DateTime(2027, 1, 1, 20, 30));
     });
   });
 }

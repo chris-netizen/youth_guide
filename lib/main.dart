@@ -6,9 +6,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:youth_guide/config/supabase_config.dart';
 import 'package:youth_guide/screens/splash_screen/splash.dart';
 import 'package:youth_guide/service/database/versions.dart';
+import 'package:youth_guide/service/notifications/reminder_service.dart';
 import 'package:youth_guide/service/providers/bible_provider.dart';
 import 'package:youth_guide/service/providers/devotional_provider.dart';
 import 'package:youth_guide/service/providers/font_provider.dart';
+import 'package:youth_guide/service/providers/reminder_provider.dart';
 import 'package:youth_guide/service/providers/theme_provider.dart';
 import 'package:youth_guide/service/providers/tts_provider.dart';
 import 'package:youth_guide/service/repository/devotional_cache.dart';
@@ -31,6 +33,12 @@ void main() async {
     debugPrint('Firebase initialisation skipped: $e');
   }
 
+  try {
+    await DevotionalReminderService.instance.initialize();
+  } catch (e) {
+    debugPrint('Notification initialisation skipped: $e');
+  }
+
   await Versions.instance.loadBibleVersions();
 
   runApp(
@@ -40,6 +48,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => TtsProvider()),
         ChangeNotifierProvider(create: (_) => FontSizeProvider()),
         ChangeNotifierProvider(create: (_) => LocalBibleProvider()),
+        ChangeNotifierProvider(create: (_) => ReminderProvider()),
 
         // Content is fetched from Supabase once per year, persisted locally for
         // offline reading, and served from memory thereafter.

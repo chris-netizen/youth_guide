@@ -5,8 +5,11 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:youth_guide/screens/speech/speech.dart';
 import 'package:youth_guide/service/database/versions.dart';
+import 'package:youth_guide/service/notifications/reminder_service.dart';
 import 'package:youth_guide/service/providers/bible_provider.dart';
+import 'package:youth_guide/service/providers/devotional_provider.dart';
 import 'package:youth_guide/service/providers/font_provider.dart';
+import 'package:youth_guide/service/providers/reminder_provider.dart';
 import 'package:youth_guide/service/providers/theme_provider.dart';
 import 'package:youth_guide/utils/app_theme/design_tokens.dart';
 
@@ -153,6 +156,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final themeProvider = context.watch<ThemeProvider>();
     final fontProvider = context.watch<FontSizeProvider>();
     final bibleProvider = context.watch<LocalBibleProvider>();
+    final reminderProvider = context.watch<ReminderProvider>();
+    final devotionalProvider = context.read<DevotionalProvider>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -240,6 +245,113 @@ class _SettingsPageState extends State<SettingsPage> {
                   .toList(),
             ),
           ),
+
+          const Divider(),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Spacing.md,
+              Spacing.xs,
+              Spacing.md,
+              Spacing.xs,
+            ),
+            child: Text('REMINDERS', style: theme.textTheme.titleSmall),
+          ),
+
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_active_outlined),
+            title: const Text('Daily devotional reminders'),
+            subtitle: const Text(
+              'Morning study reminder, plus one night follow-up only if unread.',
+            ),
+            value: reminderProvider.enabled,
+            onChanged: (value) async {
+              await reminderProvider.setEnabled(
+                value,
+                devotionalForDate: devotionalProvider.forDate,
+              );
+              if (!context.mounted) return;
+              if (value && !reminderProvider.enabled) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Please allow notifications in system settings to enable reminders.',
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+
+          if (reminderProvider.enabled) ...[
+            ListTile(
+              leading: const Icon(Icons.wb_sunny_outlined),
+              title: const Text('Morning reminder'),
+              subtitle: const Text('Daily scripture notification'),
+              trailing: Text(
+                reminderProvider.morningTime.format(context),
+                style: theme.textTheme.labelLarge?.copyWith(color: cs.primary),
+              ),
+              onTap: () async {
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: reminderProvider.morningTime,
+                );
+                if (picked == null || !context.mounted) return;
+                await reminderProvider.setMorningTime(
+                  picked,
+                  devotionalForDate: devotionalProvider.forDate,
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.nightlight_outlined),
+              title: const Text('Night follow-up'),
+              subtitle: const Text('Sent only if you haven’t read yet'),
+              trailing: Text(
+                reminderProvider.eveningTime.format(context),
+                style: theme.textTheme.labelLarge?.copyWith(color: cs.primary),
+              ),
+              onTap: () async {
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: reminderProvider.eveningTime,
+                );
+                if (picked == null || !context.mounted) return;
+                final morningMins = reminderProvider.morningTime.hour * 60 +
+                    reminderProvider.morningTime.minute;
+                final pickedMins = picked.hour * 60 + picked.minute;
+                if (pickedMins <= morningMins) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Night follow-up time should be later than the morning reminder.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                await reminderProvider.setEveningTime(
+                  picked,
+                  devotionalForDate: devotionalProvider.forDate,
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.mark_chat_unread_outlined),
+              title: const Text('Preview reminder notification'),
+              subtitle: const Text('Send a sample reminder right now'),
+              trailing: const Icon(Icons.send_outlined, size: 18),
+              onTap: () async {
+                await DevotionalReminderService.instance.showTestNotification(
+                  devotionalProvider.today ??
+                      (devotionalProvider.entries.isNotEmpty
+                          ? devotionalProvider.entries.first
+                          : null),
+                );
+              },
+            ),
+          ],
 
           const Divider(),
 

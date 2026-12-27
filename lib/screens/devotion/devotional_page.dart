@@ -10,6 +10,7 @@ import 'package:youth_guide/screens/journal/journal_screen.dart';
 import 'package:youth_guide/service/api_service.dart';
 import 'package:youth_guide/service/database/sqldb.dart';
 import 'package:youth_guide/service/providers/bible_provider.dart';
+import 'package:youth_guide/service/providers/reminder_provider.dart';
 import 'package:youth_guide/service/providers/tts_provider.dart';
 import 'package:youth_guide/utils.dart';
 import 'package:youth_guide/utils/app_theme/design_tokens.dart';
@@ -41,6 +42,18 @@ class _DevotionalPageState extends State<DevotionalPage> {
     super.initState();
     _currentIndex = widget.initialIndex.clamp(0, widget.devotionals.length - 1);
     _pageController = PageController(initialPage: _currentIndex);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _recordRead(_current.date);
+    });
+  }
+
+  void _recordRead(DateTime date) {
+    try {
+      context.read<ReminderProvider>().markDevotionalRead(date);
+    } catch (_) {
+      // Safe when rendered in isolated widget tests without ReminderProvider.
+    }
   }
 
   @override
@@ -248,6 +261,7 @@ class _DevotionalPageState extends State<DevotionalPage> {
         onPageChanged: (index) {
           context.read<TtsProvider>().stop();
           setState(() => _currentIndex = index);
+          _recordRead(widget.devotionals[index].date);
         },
         itemBuilder: (context, index) {
           // `index`, not `_currentIndex`. The old builder read the current page
